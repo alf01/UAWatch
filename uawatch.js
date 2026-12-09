@@ -20,7 +20,7 @@
 (function () {
     'use strict';
 
-    var VERSION = '2.0.0';
+    var VERSION = '2.1.0';
     var STORE_PROXY = 'uawatch_proxy';
     var STORE_VOICE = 'uawatch_voice';
     var STORE_SOURCE = 'uawatch_source';
@@ -661,11 +661,14 @@
     var Embeds = {
         isTortuga: function (u) { return /\/\/([a-z0-9-]+\.)*tortuga\.tw\//i.test(String(u || '')); },
 
-        supported: function (u) { return Ashdi.is(u) || Embeds.isTortuga(u); },
+        isMp4Upload: function (u) { return /\/\/([a-z0-9-]+\.)*mp4upload\.com\//i.test(String(u || '')); },
+
+        supported: function (u) { return Ashdi.is(u) || Embeds.isTortuga(u) || Embeds.isMp4Upload(u); },
 
         name: function (u) {
             if (Ashdi.is(u)) return 'Ashdi';
             if (Embeds.isTortuga(u)) return 'Tortuga';
+            if (Embeds.isMp4Upload(u)) return 'MP4Upload';
             var h = (String(u || '').match(/\/\/(?:www\.)?([^/.]+)/) || [])[1] || 'Плеєр';
             return h.charAt(0).toUpperCase() + h.slice(1);
         },
@@ -675,6 +678,11 @@
             var name = Embeds.name(u);
             if (!Embeds.supported(u)) return fail(name + ': плеєр не підтримується');
             ctx.get(u, function (html) {
+                if (Embeds.isMp4Upload(u)) {
+                    // пряме посилання на mp4 є у сторінці плеєра (атрибут src відео)
+                    var mp4 = (/https?:\/\/[a-z0-9.-]*mp4upload\.com(?::\d+)?\/d\/[^"'\s<>]+\/video\.mp4/i.exec(String(html || '')) || [])[0];
+                    return mp4 ? ok({ url: mp4 }) : fail(name + ': відео не знайдено');
+                }
                 var media = Ashdi.is(u) ? Ashdi.parse(html) : UASerials.parsePlayer(html);
                 var v = media && media.type === 'movie' && media.variants[0];
                 if (v && v.url) ok(v);

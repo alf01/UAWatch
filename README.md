@@ -6,7 +6,7 @@
 |---|---|---|---|
 | UASerials | uaserials.com | Tortuga | фільми, серіали, мультфільми |
 | KinoUkr | kinoukr.tv | Ashdi, Tortuga | фільми, серіали; кілька озвучок на тайтл |
-| AniTube | anitube.in.ua | Ashdi | аніме: озвучки студій і субтитри; сезони з різних сторінок зводяться в один тайтл |
+| AniTube | anitube.in.ua | Ashdi, MP4Upload | аніме: озвучки студій і субтитри; сезони з різних сторінок зводяться в один тайтл |
 
 ## Встановлення
 
@@ -46,7 +46,7 @@ https://alf01.github.io/UAWatch/uawatch.js
 - Проксі: розгорніть [`tools/cors-worker.js`](tools/cors-worker.js) у Cloudflare Workers (безкоштовно) і вкажіть у **Налаштування → UAWatch → CORS-проксі**: `https://<ваш-воркер>.workers.dev/?url={url}`. Плагін завжди спершу йде напряму, проксі — лише якщо прямий запит не вдався.
 - Сам відеопотік іде напряму (проксі не потрібен).
 
-Не підтримуються: **uakino** (Cloudflare-перевірка «Just a moment», яку Lampa не може пройти), плеєри **Moon / Fenix / MP4Upload** на AniTube (віддають відео лише через власний JS-плеєр) — серії, де є тільки вони, не показуються.
+Не підтримуються: **uakino** (Cloudflare-перевірка «Just a moment», яку Lampa не може пройти) і плеєри **Moon** та **Fenix** на AniTube: вони захищені (Moon віддає відео лише всередині сторінки AniTube, Fenix — через короткочасні токени з лімітом серій), обходити це плагін не буде. Серії, де є лише ці плеєри, не показуються.
 
 ## Самовідновлення ключа UASerials
 
@@ -66,7 +66,7 @@ var MySource = {
     //      | { type: 'series', seasons:  [{ title, number, episodes: [{ title, number, variants: [variant] }] }] }
     // variant: { voice, player?, url | embed, quality?, subtitles? }
     //   url   — пряме посилання (m3u8/mp4);
-    //   embed — сторінка плеєра, розв'язується перед відтворенням через Embeds.resolve (Ashdi, Tortuga)
+    //   embed — сторінка плеєра, розв'язується перед відтворенням через Embeds.resolve (Ashdi, Tortuga, MP4Upload)
     load: function (ctx, result, ok, fail) { ... }
 };
 var BALANCERS = [UASerials, KinoUkr, AniTube, MySource];

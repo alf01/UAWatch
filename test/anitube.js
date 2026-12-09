@@ -33,5 +33,13 @@ const assert = (c, m) => { if (!c) { console.error('FAIL:', m); process.exit(1);
   const m3u = await fetch(stream.url, UA).then(r => r.text());
   assert(m3u.startsWith('#EXTM3U'), 'm3u8');
   console.log('ok: серія 1 →', v.player, '→ m3u8');
+  // MP4Upload: пряме mp4 зі сторінки плеєра
+  const S2 = media.seasons[media.seasons.length - 1];
+  const mv = S2.episodes.map(e => e.variants.find(x => x.player === 'MP4Upload')).find(Boolean);
+  assert(mv, 'є варіант MP4Upload');
+  const mp4 = await new Promise((res, rej) => P.Embeds.resolve(ctx, mv.embed, res, rej));
+  const head = await fetch(mp4.url, { headers: { Range: 'bytes=0-15' } });
+  assert(head.status === 206 || head.status === 200, 'mp4 доступний: ' + head.status);
+  console.log('ok: MP4Upload (' + mv.voice + ') → mp4');
   console.log('ANITUBE OK');
 })().catch(e => { console.error('FAIL', e); process.exit(1); });

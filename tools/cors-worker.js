@@ -9,7 +9,7 @@
  * У Lampa: Налаштування → UAWatch → CORS-проксі = https://<ваш-воркер>.workers.dev/?url={url}
  * Пропускає лише сайти балансерів, щоб не бути відкритим проксі.
  */
-const ALLOWED = /(^|\.)(uaserials\.com|tortuga\.tw|kinoukr\.tv|ashdi\.vip|anitube\.in\.ua)$/;
+const ALLOWED = /(^|\.)(uaserials\.com|tortuga\.tw|kinoukr\.tv|ashdi\.vip|anitube\.in\.ua|mp4upload\.com)$/;
 
 export default {
     async fetch(request) {
