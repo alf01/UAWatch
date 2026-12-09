@@ -1,0 +1,9 @@
+{
+  // Конфіг для деплою CORS-проксі UAWatch у Cloudflare Workers.
+  // Деплой:  npx wrangler deploy
+  // Адреса після деплою: https://uawatch-proxy.<ваш-субдомен>.workers.dev
+  // Її вписати в Lampa: Налаштування → UAWatch → CORS-проксі = https://uawatch-proxy.<...>.workers.dev/?url={url}
+  "name": "uawatch-proxy",
+  "main": "tools/cors-worker.js",
+  "compatibility_date": "2024-11-01"
+}
