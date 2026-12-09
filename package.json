@@ -1,6 +1,6 @@
 {
   "name": "uawatch",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "private": true,
   "description": "UAWatch — Lampa plugin with Ukrainian online sources",
   "scripts": {

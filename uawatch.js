@@ -20,7 +20,7 @@
 (function () {
     'use strict';
 
-    var VERSION = '2.1.0';
+    var VERSION = '2.1.1';
     var STORE_PROXY = 'uawatch_proxy';
     var STORE_VOICE = 'uawatch_voice';
     var STORE_SOURCE = 'uawatch_source';
@@ -908,7 +908,7 @@
                 var items = [], left = xf.length, errors = 0;
                 var finish = function () {
                     if (--left > 0) return;
-                    if (!items.length && errors) return fail('плейлист недоступний: на цьому пристрої AniTube працює лише через проксі (Налаштування → UAWatch)');
+                    if (!items.length && errors) return fail('плейлист заблоковано цим ТВ (вирізає заголовок Referer). Задайте CORS-проксі: Налаштування → UAWatch');
                     ok(items);
                 };
                 xf.forEach(function (x) {
