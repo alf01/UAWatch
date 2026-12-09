@@ -6,7 +6,7 @@ const UA = { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)
 
 const store = {};
 const ctx = {
-  get: (url, ok, fail) => fetch(url, UA).then(r => r.text()).then(ok, e => fail(String(e))),
+  get: (url, ok, fail, h) => fetch(url, h ? { headers: Object.assign({}, UA.headers, h) } : UA).then(r => r.text()).then(ok, e => fail(String(e))),
   crypto: (cb) => cb(CryptoJS),
   storage: { get: (k, d) => (k in store ? store[k] : d), set: (k, v) => { store[k] = v; } }
 };

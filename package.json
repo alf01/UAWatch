@@ -1,10 +1,10 @@
 {
   "name": "uawatch",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "private": true,
   "description": "UAWatch — Lampa plugin with Ukrainian online sources",
   "scripts": {
-    "test": "node test/syntax.js && node test/live.js"
+    "test": "node test/syntax.js && node test/live.js && node test/kinoukr.js && node test/anitube.js"
   },
   "devDependencies": {
     "acorn": "^8.12.0",
