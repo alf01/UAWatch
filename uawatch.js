@@ -20,8 +20,11 @@
 (function () {
     'use strict';
 
-    var VERSION = '2.1.1';
+    var VERSION = '2.2.0';
     var STORE_PROXY = 'uawatch_proxy';
+    // Вбудований проксі UAWatch (Cloudflare Worker, код — tools/cors-worker.js).
+    // Використовується, лише коли прямий запит не вдався. Свій проксі — у налаштуваннях; «-» — вимкнути.
+    var DEFAULT_PROXY = 'https://uawatch-proxy.uawatch.workers.dev/?url={url}';
     var STORE_VOICE = 'uawatch_voice';
     var STORE_SOURCE = 'uawatch_source';
     var STORE_PLAYER = 'uawatch_player';
@@ -898,31 +901,45 @@
         };
 
         /** Плейлист однієї сторінки (сезону). */
+        /**
+         * Плейлист однієї сторінки (сезону).
+         * user_hash на сторінці прив'язаний до IP, тож сторінка і плейлист мають іти одним шляхом:
+         * спершу обидва напряму; якщо не вийшло (Referer не дозволено, CORS тощо) — обидва через проксі.
+         */
         var loadPart = function (ctx, part, ok, fail) {
-            ctx.get(part.url, function (html) {
-                var hash = (/dle_login_hash\s*=\s*'([^']*)'/.exec(html) || [])[1] || '';
-                var newsId = (/data-news_id="(\d+)"/.exec(html) || [])[1] || (part.url.match(/\/(\d+)-/) || [])[1];
-                var xf = [], re = /class="playlists-ajax"[^>]*data-xfname="([^"]+)"/g, m;
-                while ((m = re.exec(html))) xf.push(m[1]);
-                if (!xf.length) xf.push('playlist');
-                var items = [], left = xf.length, errors = 0;
-                var finish = function () {
-                    if (--left > 0) return;
-                    if (!items.length && errors) return fail('плейлист заблоковано цим ТВ (вирізає заголовок Referer). Задайте CORS-проксі: Налаштування → UAWatch');
-                    ok(items);
+            var direct = ctx.direct || ctx.get;
+            var attempt = function (getter, viaProxy) {
+                var retry = function (err) {
+                    if (!viaProxy && ctx.viaProxy) return attempt(ctx.viaProxy, true);
+                    fail(err || 'плейлист недоступний ні напряму, ні через проксі');
                 };
-                xf.forEach(function (x) {
-                    // Як у JS самого сайту: AJAX-запит зі сторінки тайтлу
-                    var headers = { 'X-Requested-With': 'XMLHttpRequest', 'Referer': part.url };
-                    ctx.get(SITE + '/engine/ajax/playlists.php?news_id=' + newsId + '&xfield=' + encodeURIComponent(x) + '&user_hash=' + hash, function (text) {
-                        try {
-                            var j = JSON.parse(text);
-                            if (j && j.success) items = items.concat(api.parsePlaylist(j.response));
-                        } catch (e) { }
-                        finish();
-                    }, function () { errors++; finish(); }, headers);
-                });
-            }, fail);
+                getter(part.url, function (html) {
+                    var hash = (/dle_login_hash\s*=\s*'([^']*)'/.exec(html) || [])[1] || '';
+                    var newsId = (/data-news_id="(\d+)"/.exec(html) || [])[1] || (part.url.match(/\/(\d+)-/) || [])[1];
+                    var xf = [], re = /class="playlists-ajax"[^>]*data-xfname="([^"]+)"/g, m;
+                    while ((m = re.exec(html))) xf.push(m[1]);
+                    if (!xf.length) xf.push('playlist');
+                    var items = [], left = xf.length, bad = 0;
+                    var finish = function () {
+                        if (--left > 0) return;
+                        if (!items.length && bad) return retry();
+                        ok(items);
+                    };
+                    xf.forEach(function (x) {
+                        // Як у JS самого сайту: AJAX-запит зі сторінки тайтлу
+                        var headers = { 'X-Requested-With': 'XMLHttpRequest', 'Referer': part.url };
+                        getter(SITE + '/engine/ajax/playlists.php?news_id=' + newsId + '&xfield=' + encodeURIComponent(x) + '&user_hash=' + hash, function (text) {
+                            try {
+                                var j = JSON.parse(text);
+                                if (j && j.success) items = items.concat(api.parsePlaylist(j.response));
+                                else bad++;
+                            } catch (e) { bad++; }
+                            finish();
+                        }, function () { bad++; finish(); }, headers);
+                    });
+                }, retry);
+            };
+            attempt(direct, false);
         };
 
         api.load = function (ctx, result, ok, fail) {
@@ -985,7 +1002,8 @@
 
     function proxied(url) {
         var p = String(Lampa.Storage.get(STORE_PROXY, '') || '').trim();
-        if (!p) return '';
+        if (p === '-' || /^(off|ні|нет|no)$/i.test(p)) return '';
+        if (!p) p = DEFAULT_PROXY;
         return p.indexOf('{url}') >= 0 ? p.replace('{url}', encodeURIComponent(url)) : p + url;
     }
 
@@ -993,7 +1011,7 @@
      * GET text. Кожен запит — окремий Lampa.Reguest (паралельні запити не перебивають один одного).
      * Нативно на Android, інакше напряму; при помилці — через CORS-проксі (якщо задано).
      */
-    function get(url, ok, fail, headers) {
+    function get(url, ok, fail, headers, mode) {
         var net = new Lampa.Reguest();
         requests.push(net);
         var params = { dataType: 'text' };
@@ -1009,16 +1027,17 @@
             var p = proxied(url);
             if (!p) {
                 finish();
-                return fail(platformIs('android') || platformIs('tizen')
-                    ? 'сайт недоступний'
-                    : 'запит заблоковано (CORS) — задайте проксі: Налаштування → UAWatch');
+                return fail('сайт недоступний (проксі вимкнено в налаштуваннях)');
             }
             net.timeout(20000);
-            net.silent(p, success, function () { finish(); fail('помилка завантаження через проксі'); }, false, params);
+            net.silent(p, success, function () { finish(); fail('сайт недоступний ні напряму, ні через проксі'); }, false, params);
         };
+        if (mode === 'proxy') return viaProxy();
+        // mode 'direct' — без запасного проксі (коли важливо, щоб усі запити йшли з одного IP)
+        var onDirectFail = mode === 'direct' ? function () { finish(); fail('сайт недоступний напряму'); } : viaProxy;
         net.timeout(20000);
-        if (platformIs('android') && typeof net['native'] === 'function') net['native'](url, success, viaProxy, false, params);
-        else net.silent(url, success, viaProxy, false, params);
+        if (platformIs('android') && typeof net['native'] === 'function') net['native'](url, success, onDirectFail, false, params);
+        else net.silent(url, success, onDirectFail, false, params);
     }
 
     function abortAll() {
@@ -1050,6 +1069,8 @@
 
     var ctx = {
         get: get,
+        direct: function (u, ok, fail, h) { get(u, ok, fail, h, 'direct'); },
+        viaProxy: function (u, ok, fail, h) { get(u, ok, fail, h, 'proxy'); },
         crypto: withCrypto,
         storage: { get: function (k, d) { return Lampa.Storage.get(k, d); }, set: function (k, v) { Lampa.Storage.set(k, v); } }
     };
@@ -1118,7 +1139,12 @@
         var key = movieKey(movie);
         var base = function (extra) {
             var list = [];
-            var add = function (t) { t = String(t || '').trim(); if (t && list.indexOf(t) < 0) list.push(t); };
+            var seen = {};
+            var add = function (t) {
+                t = String(t || '').trim();
+                var k = t.toLowerCase();
+                if (t && !seen[k]) { seen[k] = true; list.push(t); }
+            };
             add(movie.original_title || movie.original_name);
             add(extra.uk);
             add(movie.title || movie.name);
@@ -1223,9 +1249,20 @@
     function Component(object) {
         var self = this;
         var movie = cloneMovie(object.movie || {}); // до створення Explorer!
+        // Filter бере текст плашки пошуку з object.search лише при створенні
+        var savedQuery = getQuery(movie);
+        if (savedQuery) object.search = savedQuery;
         var scroll = new Lampa.Scroll({ mask: true, over: true });
         var files = new Lampa.Explorer(object);
         var filter = new Lampa.Filter(object);
+
+        /** Оновити плашку пошуку (Lampa сама її не оновлює, бо ми шукаємо без перезапуску екрана). */
+        function setSearchLabel(q) {
+            object.search = q;
+            var short = q;
+            try { short = Lampa.Utils.shortText(q, 20); } catch (e) { }
+            filter.render().find('.filter--search div').text(short).removeClass('hide');
+        }
         var initialized = false;
         var last = null;      // елемент, на якому фокус
         var token = 0;        // відсікає застарілі асинхронні відповіді
@@ -1250,6 +1287,7 @@
                 value = String(value || '').trim();
                 if (!value) return;
                 setQuery(movie, value);
+                setSearchLabel(value);
                 explicitSearch([value]);
             };
             filter.onBack = function () { self.start(); };
@@ -1322,6 +1360,9 @@
         function explicitSearch(queries) {
             token++;
             abortAll();
+            st = {}; // старий тайтл/сезон/озвучка не повинні лишатися у фільтрі
+            filter.set('filter', []);
+            filter.chosen('filter', []);
             search(queries, true);
         }
 
@@ -1333,7 +1374,7 @@
                 if (my !== token) return;
                 if (i >= queries.length) {
                     st.results = all;
-                    var best = manual ? null : Util.pickBest(all, movie, queries);
+                    var best = Util.pickBest(all, movie, queries);
                     if (best) { stash = null; return openResult(best); }
                     if (!manual) {
                         var next = nextBalancer();
@@ -1368,7 +1409,7 @@
                             if (!own.some(function (x) { return x.url === p.url; })) own.push(p);
                         });
                     });
-                    if (!manual && Util.pickBest(all, movie, queries)) return step(queries.length);
+                    if (Util.pickBest(all, movie, queries)) return step(queries.length);
                     step(i + 1);
                 }, function (err) {
                     if (my !== token) return;
@@ -1679,7 +1720,7 @@
                     title: 'Ввести назву', action: function () {
                         Lampa.Input.edit({ title: 'Пошук: ' + balancer.name, value: getQuery(movie) || movie.original_title || movie.original_name || movie.title || movie.name || '', free: true, nosave: true }, function (q) {
                             q = String(q || '').trim();
-                            if (q) { setQuery(movie, q); explicitSearch([q]); } else self.start();
+                            if (q) { setQuery(movie, q); setSearchLabel(q); explicitSearch([q]); } else self.start();
                         });
                     }
                 }
@@ -1855,7 +1896,7 @@
             param: { name: STORE_PROXY, type: 'input', values: '', default: '', placeholder: 'https://…/?url={url}' },
             field: {
                 name: 'CORS-проксі',
-                description: 'На Android і Samsung Tizen не потрібен (лиште порожнім). Для браузера — адреса проксі; {url} замінюється на закодоване посилання, без {url} — посилання дописується в кінець.'
+                description: 'Порожньо — вбудований проксі UAWatch (вмикається лише коли прямий запит не вдався). Свій проксі — його адреса ({url} замінюється на закодоване посилання). «-» — вимкнути проксі.'
             }
         });
     }
