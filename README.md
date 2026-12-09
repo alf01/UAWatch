@@ -13,10 +13,10 @@
 Lampa → **Налаштування → Розширення → Додати плагін** →
 
 ```
-https://cdn.jsdelivr.net/gh/alf01/UAWatch@main/uawatch.js
+https://alf01.github.io/UAWatch/uawatch.js
 ```
 
-jsDelivr кешує `@main` до 12 годин. Щоб одразу отримати свіжу версію, вкажіть коміт: `https://cdn.jsdelivr.net/gh/alf01/UAWatch@<sha>/uawatch.js`.
+Це GitHub Pages: адреса завжди віддає останню версію з гілки `main` (оновлення з'являється за кілька хвилин після пушу). Lampa підвантажує плагін при кожному запуску, тож перевстановлювати нічого не треба.
 
 ## Як користуватися
 
