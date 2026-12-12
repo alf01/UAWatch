@@ -6,6 +6,7 @@
 |---|---|---|---|
 | UASerials | uaserials.com | Tortuga | фільми, серіали, мультфільми |
 | KinoUkr | kinoukr.tv | Ashdi, Tortuga | фільми, серіали; кілька озвучок на тайтл |
+| Kinotron | kinotron.tv | Ashdi | фільми, серіали; свій каталог і свої релізи (інші озвучки/якість, ніж на KinoUkr) |
 | AniTube | anitube.in.ua | Ashdi, MP4Upload | аніме: озвучки студій і субтитри; сезони з різних сторінок зводяться в один тайтл |
 
 ## Встановлення
@@ -48,7 +49,7 @@ AniTube: `user_hash` на сторінці тайтлу прив'язаний д
 
 Деплой свого проксі: `npx wrangler login`, потім `npx wrangler deploy` у корені репозиторію (конфіг — `wrangler.jsonc`).
 
-Не підтримуються: **uakino** (Cloudflare-перевірка «Just a moment», яку Lampa не може пройти) і плеєри **Moon** та **Fenix** на AniTube: вони захищені (Moon віддає відео лише всередині сторінки AniTube, Fenix — через короткочасні токени з лімітом серій), обходити це плагін не буде. Серії, де є лише ці плеєри, не показуються.
+Не підтримуються: **uakino** і **HDRezka** (перевірки «Just a moment» / «Проверяем, что вы не бот», які Lampa не може пройти), **Eneyida**, **UAFix**, **uaserial.tv**, **serialno.tv** (плеєр не віддається за межі України або за капчею), плеєри **Moon** та **Fenix** на AniTube: вони захищені (Moon віддає відео лише всередині сторінки AniTube, Fenix — через короткочасні токени з лімітом серій), обходити це плагін не буде. Серії, де є лише ці плеєри, не показуються.
 
 ## Самовідновлення ключа UASerials
 
@@ -71,7 +72,7 @@ var MySource = {
     //   embed — сторінка плеєра, розв'язується перед відтворенням через Embeds.resolve (Ashdi, Tortuga, MP4Upload)
     load: function (ctx, result, ok, fail) { ... }
 };
-var BALANCERS = [UASerials, KinoUkr, AniTube, MySource];
+var BALANCERS = [UASerials, KinoUkr, Kinotron, AniTube, MySource];
 ```
 
 `ctx.get(url, ok, fail, headers?)` — запит з обходом CORS/проксі; `ctx.crypto(cb)` — CryptoJS; `ctx.storage.get/set`.

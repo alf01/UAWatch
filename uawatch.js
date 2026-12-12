@@ -7,7 +7,9 @@
  *
  * Балансери:
  *   - UASerials — uaserials.com (плеєр tortuga.tw)
- *   - KinoUkr   — kinoukr.tv (плеєр ashdi.vip, запасний — tortuga.tw)
+ *   - KinoUkr   — kinoukr.tv (плеєри ashdi.vip і tortuga.tw)
+ *   - Kinotron  — kinotron.tv (плеєр ashdi.vip; свій каталог і релізи)
+ *   - AniTube   — anitube.in.ua (аніме; плеєри ashdi.vip і mp4upload)
  * Як додати новий балансер — див. README.md, розділ «Новий балансер».
  *
  * Мережа: сторінки джерел зазвичай не віддають CORS-заголовків.
@@ -20,7 +22,7 @@
 (function () {
     'use strict';
 
-    var VERSION = '2.2.0';
+    var VERSION = '2.3.0';
     var STORE_PROXY = 'uawatch_proxy';
     // Вбудований проксі UAWatch (Cloudflare Worker, код — tools/cors-worker.js).
     // Використовується, лише коли прямий запит не вдався. Свій проксі — у налаштуваннях; «-» — вимкнути.
@@ -695,30 +697,28 @@
     };
 
     /* =====================================================================
-     *  Балансер: KinoUkr (kinoukr.tv) — плеєри Ashdi і Tortuga (дзеркало)
+     *  DLE-сайти з плеєрами Ashdi / Tortuga (KinoUkr, Kinotron): спільна логіка.
+     *  cfg: { id, name, site, searchUrl(q), parseSearch(html) → [{url, title, year?}] }
      * ===================================================================== */
 
-    var KinoUkr = (function () {
-        var SITE = 'https://kinoukr.tv';
+    function DleSite(cfg) {
+        var SITE = cfg.site;
         var pages = {}; // url → html (сторінки, вже завантажені під час пошуку)
 
         var api = {
-            id: 'kinoukr',
-            name: 'KinoUkr',
+            id: cfg.id,
+            name: cfg.name,
             SITE: SITE,
-
-            searchUrl: function (q) {
-                return SITE + '/xfsearch/' + encodeURIComponent(String(q).trim()) + '/';
-            },
+            searchUrl: cfg.searchUrl,
 
             parseSearch: function (html) {
-                var out = [], seen = {}, re = /<a class="short-title" href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g, m;
-                while ((m = re.exec(String(html || '')))) {
-                    var url = Util.absUrl(SITE, m[1]);
-                    if (seen[url]) continue;
+                var out = [], seen = {};
+                cfg.parseSearch(String(html || '')).forEach(function (r) {
+                    var url = Util.absUrl(SITE, r.url);
+                    if (!r.url || seen[url]) return;
                     seen[url] = true;
-                    out.push({ url: url, id: (url.match(/\/(\d+)-/) || [])[1] || url, title: Util.text(m[2]), original: '', year: 0 });
-                }
+                    out.push({ url: url, id: (url.match(/\/(\d+)-/) || [])[1] || url, title: Util.text(r.title), original: '', year: r.year || 0 });
+                });
                 return out;
             },
 
@@ -726,25 +726,24 @@
                 html = String(html || '');
                 return {
                     original: Util.text((/class="foriginal"[^>]*>([^<]*)/.exec(html) || [])[1]),
-                    // «Рік:» в описі тайтлу; .fi-year на сторінці — це рекомендації, не сам тайтл
+                    // «Рік:» в описі тайтлу; блоки з роками нижче — це рекомендації, не сам тайтл
                     year: parseInt((/<span>Рік:<\/span>[\s\S]{0,120}?(\d{4})/.exec(html) || [])[1], 10) || 0
                 };
             },
 
-            /** Плеєри сторінки: вкладки .tabs-sel ↔ iframe за порядком, без трейлерів. */
+            /** Плеєри сторінки (iframe src або data-src), без трейлерів; Ashdi — першим. */
             players: function (html) {
                 html = String(html || '');
                 var labels = [], frames = [], m;
                 var tabs = (/<div class="tabs-sel">([\s\S]*?)<\/div>/.exec(html) || [])[1] || '';
                 var reL = /<span[^>]*>([\s\S]*?)<\/span>/g;
                 while ((m = reL.exec(tabs))) labels.push(Util.text(m[1]));
-                var reF = /<iframe[^>]+src="([^"]+)"/g;
-                while ((m = reF.exec(html))) {
-                    if (/youtube\.com|youtu\.be/i.test(m[1])) continue;
-                    frames.push(Util.absUrl(SITE, m[1]));
-                }
-                var out = [];
+                var reF = /<iframe[^>]+?(?:data-)?src="([^"]+)"/g;
+                while ((m = reF.exec(html))) frames.push(Util.absUrl(SITE, m[1]));
+                var out = [], seen = {};
                 frames.forEach(function (src, i) {
+                    if (/youtube\.com|youtu\.be/i.test(src) || seen[src]) return;
+                    seen[src] = true;
                     if (!/трейлер|trailer/i.test(labels[i] || '')) out.push({ url: src, label: labels[i] || '' });
                 });
                 out.sort(function (a, b) { return (Ashdi.is(b.url) ? 1 : 0) - (Ashdi.is(a.url) ? 1 : 0); });
@@ -752,7 +751,7 @@
             }
         };
 
-        /** Пошук + дочитування сторінок перших кандидатів (оригінальна назва і рік є лише там). */
+        /** Пошук + дочитування сторінок перших кандидатів (оригінальна назва є лише там). */
         api.search = function (ctx, query, ok, fail) {
             ctx.get(api.searchUrl(query), function (html) {
                 var found = api.parseSearch(html).slice(0, 6);
@@ -764,7 +763,7 @@
                         pages[r.url] = page;
                         var info = api.parseTitlePage(page);
                         r.original = info.original;
-                        r.year = info.year;
+                        r.year = info.year || r.year;
                         done();
                     }, done);
                 });
@@ -782,6 +781,7 @@
                     var ashdi = Ashdi.is(p.url);
                     ctx.get(ashdi ? Ashdi.playerUrl(p.url) : p.url, function (page) {
                         results[i] = Media.tag(ashdi ? Ashdi.parse(page) : UASerials.parsePlayer(page), Embeds.name(p.url));
+                        if (!results[i] && /Файл не знайдено|File not found/i.test(String(page || ''))) lastErr = Embeds.name(p.url) + ': файл видалено';
                         done();
                     }, function (err) { lastErr = err; done(); });
                 });
@@ -797,13 +797,41 @@
         };
 
         return api;
-    })();
+    }
 
-    /* =====================================================================
-     *  Реєстр балансерів. Новий балансер — об'єкт з полями
-     *  { id, name, search(ctx, query, ok(results), fail), load(ctx, result, ok(media), fail) }
-     *  results: [{title, original, year, url, id?}]; media — див. «Медіа-модель» вище.
-     * ===================================================================== */
+    /* Балансер: KinoUkr (kinoukr.tv) — плеєри Ashdi і Tortuga (дзеркало) */
+    var KinoUkr = DleSite({
+        id: 'kinoukr',
+        name: 'KinoUkr',
+        site: 'https://kinoukr.tv',
+        searchUrl: function (q) { return 'https://kinoukr.tv/xfsearch/' + encodeURIComponent(String(q).trim()) + '/'; },
+        parseSearch: function (html) {
+            var out = [], re = /<a class="short-title" href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g, m;
+            while ((m = re.exec(html))) out.push({ url: m[1], title: m[2] });
+            return out;
+        }
+    });
+
+    /* Балансер: Kinotron (kinotron.tv) — плеєр Ashdi; свій каталог і свої релізи (інші озвучки/якість) */
+    var Kinotron = DleSite({
+        id: 'kinotron',
+        name: 'Kinotron',
+        site: 'https://kinotron.tv',
+        searchUrl: function (q) { return 'https://kinotron.tv/index.php?do=search&subaction=search&story=' + encodeURIComponent(String(q).trim()); },
+        parseSearch: function (html) {
+            var out = [];
+            html.split('class="th-item"').slice(1).forEach(function (p) {
+                var url = (/href="([^"]+\.html)"/.exec(p) || [])[1];
+                if (!url) return;
+                out.push({
+                    url: url,
+                    title: (/th-title[^>]*>([\s\S]*?)<\/div>/.exec(p) || [])[1],
+                    year: parseInt((/th-subtitle[\s\S]*?<span>\s*(\d{4})/.exec(p) || [])[1], 10) || 0
+                });
+            });
+            return out;
+        }
+    });
 
     /* =====================================================================
      *  Балансер: AniTube (anitube.in.ua) — аніме з українською озвучкою/субтитрами.
@@ -979,11 +1007,11 @@
         return api;
     })();
 
-    var BALANCERS = [UASerials, KinoUkr, AniTube];
+    var BALANCERS = [UASerials, KinoUkr, Kinotron, AniTube];
 
     var Exports = {
         VERSION: VERSION, Util: Util, Deob: Deob, Media: Media, Ashdi: Ashdi,
-        BALANCERS: BALANCERS, UASerials: UASerials, KinoUkr: KinoUkr, AniTube: AniTube, Embeds: Embeds
+        BALANCERS: BALANCERS, UASerials: UASerials, KinoUkr: KinoUkr, Kinotron: Kinotron, AniTube: AniTube, Embeds: Embeds
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = Exports;
     if (typeof Lampa === 'undefined') return;
