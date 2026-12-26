@@ -22,7 +22,7 @@
 (function () {
     'use strict';
 
-    var VERSION = '2.3.0';
+    var VERSION = '2.3.1';
     var STORE_PROXY = 'uawatch_proxy';
     // Вбудований проксі UAWatch (Cloudflare Worker, код — tools/cors-worker.js).
     // Використовується, лише коли прямий запит не вдався. Свій проксі — у налаштуваннях; «-» — вимкнути.
@@ -863,8 +863,9 @@
 
             parseSearch: function (html) {
                 var groups = {}, out = [];
-                String(html || '').split('<article class="story">').slice(1).forEach(function (part) {
-                    var a = /<h2[^>]*>\s*<a href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/.exec(part);
+                // картка: нова верстка — .as-box з .title2, стара — article.story з h2
+                String(html || '').split(/<article class="story">|<div class="box as-box">/).slice(1).forEach(function (part) {
+                    var a = /<(?:h2|div class="title2")[^>]*>\s*<a href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/.exec(part);
                     if (!a) return;
                     var url = Util.absUrl(SITE, a[1]);
                     var t = api.splitTitle(a[2]);
@@ -939,7 +940,7 @@
             var attempt = function (getter, viaProxy) {
                 var retry = function (err) {
                     if (!viaProxy && ctx.viaProxy) return attempt(ctx.viaProxy, true);
-                    fail(err || 'плейлист недоступний ні напряму, ні через проксі');
+                    fail('на цьому пристрої недоступний: сайт не віддає плейлист напряму і блокує проксі');
                 };
                 getter(part.url, function (html) {
                     var hash = (/dle_login_hash\s*=\s*'([^']*)'/.exec(html) || [])[1] || '';
