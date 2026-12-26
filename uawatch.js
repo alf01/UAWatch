@@ -22,7 +22,7 @@
 (function () {
     'use strict';
 
-    var VERSION = '2.3.1';
+    var VERSION = '2.3.2';
     var STORE_PROXY = 'uawatch_proxy';
     // Вбудований проксі UAWatch (Cloudflare Worker, код — tools/cors-worker.js).
     // Використовується, лише коли прямий запит не вдався. Свій проксі — у налаштуваннях; «-» — вимкнути.
@@ -70,6 +70,14 @@
                 out += map.hasOwnProperty(c) ? map[c] : c;
             }
             return out.replace(/kh/g, 'h').replace(/ts/g, 'c').replace(/y/g, 'i').replace(/ya|ia/g, 'a').replace(/yu|iu/g, 'u');
+        },
+
+        /** Відмова сайту чи плеєра, що прийшла звичайною сторінкою (HTTP 200): текст причини або ''. */
+        denied: function (html) {
+            html = String(html || '');
+            if (/недоступн[а-яіїє]*\s+(?:у|в)\s+вашому\s+регіоні/i.test(html)) return 'недоступно у вашому регіоні (обмеження сайту)';
+            if (html.length < 300 && /403\s+forbidden/i.test(html)) return 'плеєр не дає доступу до цього відео: воно обмежене сайтом';
+            return '';
         },
 
         absUrl: function (base, u) {
@@ -429,7 +437,7 @@
         api.load = function (ctx, result, ok, fail) {
             ctx.get(result.url, function (html) {
                 var tags = api.extractTags(html);
-                if (!tags.length) return fail('на сторінці немає плеєра');
+                if (!tags.length) return fail(Util.denied(html) || 'на сторінці немає плеєра');
                 ctx.crypto(function (CryptoJS) {
                     var withTabs = function (tabs) {
                         var main = tabs.filter(function (t) { return t.url && !/трейлер/i.test(t.tabName || ''); });
@@ -440,7 +448,7 @@
                             ctx.get(String(main[i].url).replace(/\\\//g, '/'), function (page) {
                                 var media = api.parsePlayer(page);
                                 if (!Media.isEmpty(media)) return ok(Media.tag(media, 'Tortuga'));
-                                tryTab(i + 1, 'не вдалося прочитати плеєр');
+                                tryTab(i + 1, Util.denied(page) || 'не вдалося прочитати плеєр');
                             }, function (err) { tryTab(i + 1, err); });
                         };
                         tryTab(0);
@@ -691,7 +699,7 @@
                 var media = Ashdi.is(u) ? Ashdi.parse(html) : UASerials.parsePlayer(html);
                 var v = media && media.type === 'movie' && media.variants[0];
                 if (v && v.url) ok(v);
-                else fail(name + ': відео не знайдено');
+                else fail(name + ': ' + (Util.denied(html) || 'відео не знайдено'));
             }, function (err) { fail(name + ': ' + (err || 'недоступний')); });
         }
     };
@@ -775,13 +783,14 @@
             // у фільтрі «Плеєр» можна перемкнутися, якщо один не працює.
             var withPage = function (html) {
                 var players = api.players(html).filter(function (p) { return Embeds.supported(p.url); });
-                if (!players.length) return fail('плеєр не знайдено');
+                if (!players.length) return fail(Util.denied(html) || 'плеєр не знайдено');
                 var results = [], left = players.length, lastErr = '';
                 players.forEach(function (p, i) {
                     var ashdi = Ashdi.is(p.url);
                     ctx.get(ashdi ? Ashdi.playerUrl(p.url) : p.url, function (page) {
                         results[i] = Media.tag(ashdi ? Ashdi.parse(page) : UASerials.parsePlayer(page), Embeds.name(p.url));
                         if (!results[i] && /Файл не знайдено|File not found/i.test(String(page || ''))) lastErr = Embeds.name(p.url) + ': файл видалено';
+                        else if (!results[i] && Util.denied(page)) lastErr = Util.denied(page);
                         done();
                     }, function (err) { lastErr = err; done(); });
                 });
@@ -1029,6 +1038,12 @@
         try { return Lampa.Platform.is(name); } catch (e) { return false; }
     }
 
+    /** Звичайний браузер (діє CORS), а не застосунок на ТВ чи Android. */
+    function isBrowser() {
+        var apps = ['android', 'tizen', 'webos', 'orsay', 'netcast', 'apple', 'apple_tv', 'nw'];
+        return !apps.some(platformIs) && /^https?:$/.test(location.protocol);
+    }
+
     function proxied(url) {
         var p = String(Lampa.Storage.get(STORE_PROXY, '') || '').trim();
         if (p === '-' || /^(off|ні|нет|no)$/i.test(p)) return '';
@@ -1059,7 +1074,12 @@
                 return fail('сайт недоступний (проксі вимкнено в налаштуваннях)');
             }
             net.timeout(20000);
-            net.silent(p, success, function () { finish(); fail('сайт недоступний ні напряму, ні через проксі'); }, false, params);
+            net.silent(p, success, function () {
+                finish();
+                fail(isBrowser()
+                    ? 'у браузері не працює: він блокує прямі запити, а проксі сайт не пускає. Відкрийте Lampa в застосунку (Android, ТВ)'
+                    : 'сайт недоступний ні напряму, ні через проксі');
+            }, false, params);
         };
         if (mode === 'proxy') return viaProxy();
         // mode 'direct' — без запасного проксі (коли важливо, щоб усі запити йшли з одного IP)
