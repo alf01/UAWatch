@@ -22,7 +22,7 @@
 (function () {
     'use strict';
 
-    var VERSION = '2.4.0';
+    var VERSION = '2.4.1';
     var STORE_PROXY = 'uawatch_proxy';
     // Вбудований проксі UAWatch (Cloudflare Worker, код — tools/cors-worker.js).
     // Використовується, лише коли прямий запит не вдався. Свій проксі — у налаштуваннях; «-» — вимкнути.
@@ -1419,15 +1419,27 @@
             window.open(target, '_blank', 'noopener,noreferrer');
         }
 
+        function catalogReady() {
+            return isBrowser() && document.documentElement.hasAttribute('data-uaw-catalog');
+        }
+
+        function offerCatalog(reason) {
+            if (!explicit || !catalogReady() || (balancer !== KinoUkr && balancer !== UASerials)) return false;
+            if (/регіон|обмежене сайтом|premium/i.test(String(reason))) return false;
+            Lampa.Noty.show('UAWatch: ' + balancer.name + ' · шукаю через розширення. Перегляд на сайті.');
+            catalog(balancer);
+            return true;
+        }
+
         function catalog(b) {
             var q = webQuery(b);
-            if (!document.documentElement.hasAttribute('data-uaw-catalog')) return openSite(b);
+            if (!catalogReady()) return openSite(b);
             var my = ++token;
             abortAll();
             balancer = b;
             stash = null;
             explicit = true;
-            st = {};
+            st = { catalog: true };
             clearList();
             updateSort();
             filter.set('filter', []);
@@ -1439,6 +1451,7 @@
                 window.removeEventListener('uaw-result', receive);
                 if (my !== token) return;
                 self.loading(false);
+                if (!html) return showMessage(b.name, 'Розширення не отримало сторінку. Перевірте доступ до сайту в Chrome або відкрийте сайт нижче.');
                 var rows = b.parseSearch(html).filter(function (r) { return siteTitle(b, r.url); });
                 if (!rows.length) return showMessage(b.name, 'Каталог не відповів або нічого не знайдено. Відкрийте пошук на сайті.');
                 rows.forEach(function (r) {
@@ -1459,13 +1472,13 @@
 
         function updateSort() {
             var options = BALANCERS.map(function (b) {
-                return { title: b.name, balancer: b, selected: b === balancer };
+                return { title: b.name, balancer: b, selected: !st.catalog && b === balancer };
             });
             if (isBrowser()) [UASerials, KinoUkr].forEach(function (b) {
-                options.push({ title: b.name + ' · на сайті ↗', catalog: b });
+                options.push({ title: b.name + ' · на сайті ↗', subtitle: catalogReady() ? 'Розширення підключено' : 'Без розширення · нова вкладка', catalog: b, selected: !!st.catalog && b === balancer });
             });
             filter.set('sort', options);
-            filter.chosen('sort', [balancer.name]);
+            filter.chosen('sort', [balancer.name + (st.catalog ? ' ↗' : '')]);
         }
 
         function useBalancer(b) {
@@ -1483,13 +1496,15 @@
         }
 
         function autoSearch() {
-            var manual = getQuery(movie);
+            var manual = getQuery(movie), pending = token;
             titleVariants(movie, function (titles) {
+                if (pending !== token) return;
                 search(manual ? [manual] : titles, !!manual);
             });
         }
 
         function explicitSearch(queries) {
+            if (st.catalog && catalogReady()) return catalog(balancer);
             token++;
             abortAll();
             st = {}; // старий тайтл/сезон/озвучка не повинні лишатися у фільтрі
@@ -1585,12 +1600,14 @@
         }
 
         function nothing(text) {
+            if (offerCatalog(text)) return;
             var next = nextBalancer();
             if (next) return useBalancer(next);
             showMessage('Нічого не знайдено', text + ' Спробуйте інший балансер або уточніть назву.');
         }
 
         function failed(err) {
+            if (offerCatalog(err)) return;
             var next = nextBalancer();
             if (next) {
                 Lampa.Noty.show('UAWatch: ' + balancer.name + ' — ' + (err || 'помилка') + '. Пробую ' + next.name);
