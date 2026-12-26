@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "UAWatch Catalog",
+  "version": "1.0.0",
+  "host_permissions": [
+    "https://uaserials.com/*",
+    "https://kinoukr.tv/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://lampa.mx/*",
+        "https://lampa.mx/*"
+      ],
+      "js": [
+        "catalog.js"
+      ]
+    }
+  ]
+}
