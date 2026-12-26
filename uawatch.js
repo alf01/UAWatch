@@ -22,7 +22,7 @@
 (function () {
     'use strict';
 
-    var VERSION = '2.3.2';
+    var VERSION = '2.3.3';
     var STORE_PROXY = 'uawatch_proxy';
     // Вбудований проксі UAWatch (Cloudflare Worker, код — tools/cors-worker.js).
     // Використовується, лише коли прямий запит не вдався. Свій проксі — у налаштуваннях; «-» — вимкнути.
@@ -761,8 +761,22 @@
 
         /** Пошук + дочитування сторінок перших кандидатів (оригінальна назва є лише там). */
         api.search = function (ctx, query, ok, fail) {
-            ctx.get(api.searchUrl(query), function (html) {
-                var found = api.parseSearch(html).slice(0, 6);
+            var parts = cfg.splitQuery ? cfg.splitQuery(query) : [query];
+            var lists = [], waiting = parts.length, errors = 0, lastErr = '';
+            parts.forEach(function (q, i) {
+                ctx.get(api.searchUrl(q), function (html) { lists[i] = api.parseSearch(html); collected(); },
+                    function (err) { errors++; lastErr = err; lists[i] = []; collected(); });
+            });
+            function collected() {
+                if (--waiting > 0) return;
+                if (errors === parts.length) return fail(lastErr);
+                // результати різних частин назви — по черзі, без повторів
+                var found = [], seen = {}, max = parts.length > 1 ? 14 : 6;
+                for (var n = 0; n < 30 && found.length < max; n++) {
+                    lists.forEach(function (l) {
+                        if (l[n] && !seen[l[n].url] && found.length < max) { seen[l[n].url] = true; found.push(l[n]); }
+                    });
+                }
                 if (!found.length) return ok([]);
                 var left = found.length;
                 var done = function () { if (--left === 0) ok(found); };
@@ -775,7 +789,7 @@
                         done();
                     }, done);
                 });
-            }, fail);
+            }
         };
 
         api.load = function (ctx, result, ok, fail) {
@@ -813,6 +827,14 @@
         id: 'kinoukr',
         name: 'KinoUkr',
         site: 'https://kinoukr.tv',
+        // Пошук сайту дає 404 на розділові знаки («Dune: Part Two»): шукаємо за двома найдовшими частинами назви
+        splitQuery: function (q) {
+            q = String(q).trim();
+            var parts = q.split(/[^A-Za-z0-9\u00c0-\u024f\u0400-\u04ff\s-]+/).map(function (s) { return s.trim(); })
+                .filter(function (s) { return s.length > 2; });
+            if (parts.length < 2) return [parts[0] || q];
+            return parts.sort(function (a, b) { return b.length - a.length; }).slice(0, 2);
+        },
         searchUrl: function (q) { return 'https://kinoukr.tv/xfsearch/' + encodeURIComponent(String(q).trim()) + '/'; },
         parseSearch: function (html) {
             var out = [], re = /<a class="short-title" href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g, m;
