@@ -22,7 +22,7 @@
 (function () {
     'use strict';
 
-    var VERSION = '2.4.1';
+    var VERSION = '2.4.2';
     var STORE_PROXY = 'uawatch_proxy';
     // Вбудований проксі UAWatch (Cloudflare Worker, код — tools/cors-worker.js).
     // Використовується, лише коли прямий запит не вдався. Свій проксі — у налаштуваннях; «-» — вимкнути.
@@ -823,25 +823,18 @@
     }
 
     /* Балансер: KinoUkr (kinoukr.tv) — плеєри Ashdi і Tortuga (дзеркало) */
-    function kinoParts(q) {
-        q = String(q).trim();
-        var parts = q.split(/[^A-Za-z0-9\u00c0-\u024f\u0400-\u04ff\s-]+/).map(function (s) { return s.trim(); })
-            .filter(function (s) { return s.length > 2; });
-        if (parts.length < 2) return [parts[0] || q];
-        return parts.sort(function (a, b) { return b.length - a.length; }).slice(0, 2);
-    }
-
-    function siteTitle(b, url) {
-        var base = b === KinoUkr ? 'https://kinoukr.tv/' : 'https://uaserials.com/';
-        return typeof url === 'string' && url.indexOf(base) === 0 && /^[0-9]+-[a-z0-9_-]+[.]html$/i.test(url.slice(base.length)) ? url : '';
-    }
-
     var KinoUkr = DleSite({
         id: 'kinoukr',
         name: 'KinoUkr',
         site: 'https://kinoukr.tv',
         // Пошук сайту дає 404 на розділові знаки («Dune: Part Two»): шукаємо за двома найдовшими частинами назви
-        splitQuery: kinoParts,
+        splitQuery: function (q) {
+            q = String(q).trim();
+            var parts = q.split(/[^A-Za-z0-9\u00c0-\u024f\u0400-\u04ff\s-]+/).map(function (s) { return s.trim(); })
+                .filter(function (s) { return s.length > 2; });
+            if (parts.length < 2) return [parts[0] || q];
+            return parts.sort(function (a, b) { return b.length - a.length; }).slice(0, 2);
+        },
         searchUrl: function (q) { return 'https://kinoukr.tv/xfsearch/' + encodeURIComponent(String(q).trim()) + '/'; },
         parseSearch: function (html) {
             var out = [], re = /<a class="short-title" href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g, m;
@@ -1106,7 +1099,7 @@
             net.silent(p, success, function () {
                 finish();
                 fail(isBrowser()
-                    ? 'запит не вдався. У меню «Балансер» виберіть «на сайті ↗»'
+                    ? 'не вдалося отримати дані в браузері. Спробуйте інший балансер у Lampa'
                     : 'сайт недоступний ні напряму, ні через проксі');
             }, false, params);
         };
@@ -1372,7 +1365,6 @@
             filter.onSelect = function (type, a, b) {
                 if (type === 'sort') {
                     Lampa.Select.close();
-                    if (a.catalog) { self.start(); catalog(a.catalog); return; }
                     explicit = true;
                     stash = null;
                     Lampa.Storage.set(STORE_SOURCE, a.balancer.id);
@@ -1408,77 +1400,11 @@
 
         /* ---------- дані ---------- */
 
-        // Публічний каталог у Chrome. Відео відкриває сам сайт.
-        function webQuery(b) {
-            var q = getQuery(movie) || movie.original_name || movie.original_title || movie.name || movie.title || '';
-            return b === KinoUkr ? kinoParts(q)[0] : q;
-        }
-
-        function openSite(b, url) {
-            var target = siteTitle(b, url) || b.searchUrl(webQuery(b));
-            window.open(target, '_blank', 'noopener,noreferrer');
-        }
-
-        function catalogReady() {
-            return isBrowser() && document.documentElement.hasAttribute('data-uaw-catalog');
-        }
-
-        function offerCatalog(reason) {
-            if (!explicit || !catalogReady() || (balancer !== KinoUkr && balancer !== UASerials)) return false;
-            if (/регіон|обмежене сайтом|premium/i.test(String(reason))) return false;
-            Lampa.Noty.show('UAWatch: ' + balancer.name + ' · шукаю через розширення. Перегляд на сайті.');
-            catalog(balancer);
-            return true;
-        }
-
-        function catalog(b) {
-            var q = webQuery(b);
-            if (!catalogReady()) return openSite(b);
-            var my = ++token;
-            abortAll();
-            balancer = b;
-            stash = null;
-            explicit = true;
-            st = { catalog: true };
-            clearList();
-            updateSort();
-            filter.set('filter', []);
-            filter.chosen('filter', []);
-            self.loading(true);
-            var id = String(Date.now()) + '-' + my;
-            var finish = function (html) {
-                clearTimeout(timer);
-                window.removeEventListener('uaw-result', receive);
-                if (my !== token) return;
-                self.loading(false);
-                if (!html) return showMessage(b.name, 'Розширення не отримало сторінку. Перевірте доступ до сайту в Chrome або відкрийте сайт нижче.');
-                var rows = b.parseSearch(html).filter(function (r) { return siteTitle(b, r.url); });
-                if (!rows.length) return showMessage(b.name, 'Каталог не відповів або нічого не знайдено. Відкрийте пошук на сайті.');
-                rows.forEach(function (r) {
-                    var el = makeItem({ title: r.title, info: r.original, num: r.year || '', right: 'На сайті ↗' });
-                    bindItem(el, function () { openSite(b, r.url); });
-                    scroll.append(el);
-                    if (!last) last = el[0];
-                });
-                refresh();
-            };
-            function receive(e) {
-                if (e.detail && e.detail.id === id && typeof e.detail.html === 'string') finish(e.detail.html);
-            }
-            var timer = setTimeout(function () { finish(''); }, 12000);
-            window.addEventListener('uaw-result', receive);
-            window.dispatchEvent(new CustomEvent('uaw-search', { detail: { id: id, source: b.id, q: q } }));
-        }
-
         function updateSort() {
-            var options = BALANCERS.map(function (b) {
-                return { title: b.name, balancer: b, selected: !st.catalog && b === balancer };
-            });
-            if (isBrowser()) [UASerials, KinoUkr].forEach(function (b) {
-                options.push({ title: b.name + ' · на сайті ↗', subtitle: catalogReady() ? 'Розширення підключено' : 'Без розширення · нова вкладка', catalog: b, selected: !!st.catalog && b === balancer });
-            });
-            filter.set('sort', options);
-            filter.chosen('sort', [balancer.name + (st.catalog ? ' ↗' : '')]);
+            filter.set('sort', BALANCERS.map(function (b) {
+                return { title: b.name, balancer: b, selected: b === balancer };
+            }));
+            filter.chosen('sort', [balancer.name]);
         }
 
         function useBalancer(b) {
@@ -1504,7 +1430,6 @@
         }
 
         function explicitSearch(queries) {
-            if (st.catalog && catalogReady()) return catalog(balancer);
             token++;
             abortAll();
             st = {}; // старий тайтл/сезон/озвучка не повинні лишатися у фільтрі
@@ -1600,14 +1525,12 @@
         }
 
         function nothing(text) {
-            if (offerCatalog(text)) return;
             var next = nextBalancer();
             if (next) return useBalancer(next);
             showMessage('Нічого не знайдено', text + ' Спробуйте інший балансер або уточніть назву.');
         }
 
         function failed(err) {
-            if (offerCatalog(err)) return;
             var next = nextBalancer();
             if (next) {
                 Lampa.Noty.show('UAWatch: ' + balancer.name + ' — ' + (err || 'помилка') + '. Пробую ' + next.name);
@@ -1874,10 +1797,6 @@
                     }
                 }
             ];
-            if (isBrowser()) [UASerials, KinoUkr].forEach(function (b) {
-                var url = b === balancer && st.result && st.result.url;
-                buttons.push({ title: b.name + ' ↗', action: function () { openSite(b, url); } });
-            });
             buttons.forEach(function (b) {
                 var el = $('<div class="uaw-msg__button selector"></div>').text(b.title);
                 el.on('hover:enter', b.action);
